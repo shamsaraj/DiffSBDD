@@ -1,0 +1,19 @@
+# Python cache
+__pycache__/
+**/__pycache__/
+
+# ML artifacts
+checkpoints/
+wandb/
+outputs/
+
+# Torch / model files
+*.pt
+*.pth
+*.ckpt
+
+# Local experiment data
+example/*/
+
+# OS junk
+.DS_Store
