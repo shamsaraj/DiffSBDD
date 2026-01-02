@@ -3,8 +3,9 @@ from tqdm import tqdm
 from rdkit import Chem, DataStructs
 from rdkit.Chem import Descriptors, Crippen, Lipinski, QED
 from analysis.SA_Score.sascorer import calculateScore
-
+from analysis.Smina_Score.ssscorer import smina_score as calculateSminaScore
 from analysis.molecule_builder import build_molecule
+
 from copy import deepcopy
 
 
@@ -143,6 +144,15 @@ class MoleculeProperties:
     def calculate_sa(rdmol):
         sa = calculateScore(rdmol)
         return round((10 - sa) / 9, 2)  # from pocket2mol
+    
+    @staticmethod
+    def calculate_smina_score(rdmol, rec_file):
+        # smina_score returns a list, even for one molecule
+        affinity = calculateSminaScore([rdmol], rec_file)[0]  # kcal/mol, typically negative
+
+        # OPTION A (recommended): return score where higher is better
+        # (because your optimize.py uses nlargest)
+        return -affinity
 
     @staticmethod
     def calculate_logp(rdmol):

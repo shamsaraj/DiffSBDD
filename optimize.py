@@ -17,6 +17,7 @@ from lightning_modules import LigandPocketDDPM
 from constants import FLOAT_TYPE, INT_TYPE
 from analysis.molecule_builder import build_molecule, process_molecule
 from analysis.metrics import MoleculeProperties
+#from docking.analysis.ssscorer import smina_score
 
 
 def prepare_from_sdf_files(sdf_files, atom_encoder):
@@ -153,7 +154,7 @@ if __name__ == "__main__":
     parser.add_argument('--checkpoint', type=Path, default='checkpoints/crossdocked_fullatom_cond.ckpt')
     parser.add_argument('--pdbfile', type=str, default='example/5ndu.pdb')
     parser.add_argument('--ref_ligand', type=str, default='example/5ndu_linked_mols.sdf')
-    parser.add_argument('--objective', type=str, default='sa', choices={'qed', 'sa'})
+    parser.add_argument('--objective', type=str, default='sa', choices={'qed', 'sa', "smina_score"})
     parser.add_argument('--timesteps', type=int, default=100)
     parser.add_argument('--population_size', type=int, default=100)
     parser.add_argument('--evolution_steps', type=int, default=10)
@@ -188,6 +189,8 @@ if __name__ == "__main__":
         objective_function = MoleculeProperties().calculate_qed
     elif args.objective == 'sa':
         objective_function = MoleculeProperties().calculate_sa
+    elif args.objective == 'smina_score':
+        objective_function = MoleculeProperties().calculate_smina_score
     else:
         ### IMPLEMENT YOUR OWN OBJECTIVE
         ### FUNCTIONS HERE 
@@ -196,13 +199,42 @@ if __name__ == "__main__":
     ref_mol = Chem.SDMolSupplier(args.ref_ligand)[0]
 
     # Store molecules in history dataframe 
-    buffer = pd.DataFrame(columns=['generation', 'score', 'fate' 'mol', 'smiles'])
+    buffer = pd.DataFrame(columns=['generation', 'score', 'fate', 'mol', 'smiles'])
 
     # Population initialization
-    buffer = buffer.append({'generation': 0,
-                            'score': objective_function(ref_mol),
-                            'fate': 'initial', 'mol': ref_mol,
-                            'smiles': Chem.MolToSmiles(ref_mol)}, ignore_index=True)
+    #buffer = buffer.append({'generation': 0,
+    #                        'score': objective_function(ref_mol),
+    #                        'fate': 'initial', 'mol': ref_mol,
+    #                        'smiles': Chem.MolToSmiles(ref_mol)}, ignore_index=True)
+    
+    if args.objective == 'qed' or args.objective == 'sa': 
+        buffer = pd.concat(
+        [
+            buffer,
+            pd.DataFrame([{
+                'generation': 0,
+                'score': objective_function(ref_mol),
+                'fate': 'initial',
+                'mol': ref_mol,
+                'smiles': Chem.MolToSmiles(ref_mol)
+            }])
+        ],
+        ignore_index=True
+        )
+    if args.objective == 'smina_score':
+        buffer = pd.concat(
+        [
+            buffer,
+            pd.DataFrame([{
+                'generation': 0,
+                'score': objective_function(ref_mol,args.pdbfile),
+                'fate': 'initial',
+                'mol': ref_mol,
+                'smiles': Chem.MolToSmiles(ref_mol)
+            }])
+        ],
+        ignore_index=True
+        )
 
     for generation_idx in range(evolution_steps):
 
@@ -224,7 +256,11 @@ if __name__ == "__main__":
 
         # Diversify molecules
         assert len(molecules) == population_size, f"Wrong number of molecules: {len(molecules)} when it should be {population_size}"
-        print(f"Generation {generation_idx}, mean score: {np.mean([objective_function(mol) for mol in molecules])}")
+        if args.objective == 'qed'or args.objective == 'sa': 
+            print(f"Generation {generation_idx}, mean score: {np.mean([objective_function(mol) for mol in molecules])}")
+        if args.objective == 'smina_score': 
+            print(f"Generation {generation_idx}, mean score: {np.mean([objective_function(mol,args.pdbfile) for mol in molecules])}")
+
         molecules = diversify_ligands(model,
                                     pocket,
                                     molecules,
@@ -235,12 +271,41 @@ if __name__ == "__main__":
         
         # Evaluate and save molecules
         for mol in molecules:
-            buffer = buffer.append({'generation': generation_idx + 1,
-            'score': objective_function(mol),
-            'fate': 'purged',
-            'mol': mol,
-            'smiles': Chem.MolToSmiles(mol)}, ignore_index=True)
+            #buffer = buffer.append({'generation': generation_idx + 1,
+            #'score': objective_function(mol),
+            #'fate': 'purged',
+            #'mol': mol,
+            #'smiles': Chem.MolToSmiles(mol)}, ignore_index=True)
 
+            
+            if args.objective == 'qed' or args.objective == 'sa':            
+                buffer = pd.concat(
+                    [
+                        buffer,
+                        pd.DataFrame([{
+                            'generation': generation_idx + 1,
+                            'score': objective_function(mol),
+                            'fate': 'purged',
+                            'mol': mol,
+                            'smiles': Chem.MolToSmiles(mol)
+                        }])
+                    ],
+                    ignore_index=True
+                )
+            elif args.objective == 'smina_score':            
+                buffer = pd.concat(
+                    [
+                        buffer,
+                        pd.DataFrame([{
+                            'generation': generation_idx + 1,
+                            'score': objective_function(mol,args.pdbfile),
+                            'fate': 'purged',
+                            'mol': mol,
+                            'smiles': Chem.MolToSmiles(mol)
+                        }])
+                    ],
+                    ignore_index=True
+                )
 
     # Make SDF files
     utils.write_sdf_file(args.outfile, molecules)
